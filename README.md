@@ -1,4 +1,7 @@
 # aws-terraform-lab-2026
+
+[![Terraform](https://github.com/ArmandoSNHU/aws-terraform-lab-2026/actions/workflows/terraform.yml/badge.svg)](https://github.com/ArmandoSNHU/aws-terraform-lab-2026/actions/workflows/terraform.yml)
+
 **Author:** Armando Gomez | Network & Systems Technician  
 **GitHub:** [ArmandoSNHU](https://github.com/ArmandoSNHU)  
 **Lab Started:** June 2026
@@ -40,15 +43,15 @@ aws-terraform-lab-2026/
 │   ├── 10-terraform-installed.png
 │   └── 11-aws-cli-installed.png
 ├── terraform/
-│   ├── main.tf
-│   ├── variables.tf
-│   ├── outputs.tf
-│   └── terraform.tfvars.example
-└── docs/
-    ├── part1-aws-setup.md
-    ├── part2-terraform-config.md
-    ├── part3-vpc-ec2.md
-    └── part4-s3-iam.md
+│   ├── main.tf                    # VPC, IGW, subnet, SG, EC2, S3, IAM role
+│   ├── variables.tf               # typed + validated inputs
+│   ├── outputs.tf                 # web URL, bucket name, verification commands
+│   ├── user_data.sh.tftpl         # nginx bootstrap + S3 write via instance profile
+│   └── terraform.tfvars.example   # copy to terraform.tfvars (gitignored)
+├── docs/
+│   ├── part2-terraform-config.md
+│   └── part3-vpc-ec2-s3.md
+└── .github/workflows/terraform.yml  # fmt + validate + tfsec on every push
 ```
 
 ---
@@ -89,21 +92,95 @@ Git
 
 ---
 
-## Part 2 — Terraform Configuration ⬜ (In Progress)
+## Part 2 — Terraform Configuration ✅
 
-Coming soon — AWS CLI configuration, Terraform provider setup, and first `terraform init`.
+**Goal:** Define the whole environment as code, with inputs that fail safely.
+
+- `terraform/main.tf` pins `required_version >= 1.5.0` and the AWS provider to `~> 5.0`, so a future major release cannot silently change behaviour.
+- Every resource is tagged from one `locals` block (`Project`, `Environment`, `ManagedBy`, `Owner`) — one edit renames the entire environment.
+- The AMI is resolved by a `data` lookup for the current Amazon Linux 2023 image rather than a hardcoded id that rots and breaks the apply months later.
+- Inputs are **validated**, not just typed: CIDR blocks must parse, `environment` must be one of `dev|test|prod`, and `project_name` is constrained to characters legal in an S3 bucket name.
+
+**The important one:** `my_ip_cidr` has *no default* and rejects `0.0.0.0/0`. A careless `apply` fails instead of publishing SSH to the internet.
+
+```hcl
+variable "my_ip_cidr" {
+  type = string   # no default, on purpose
+  validation {
+    condition     = can(cidrhost(var.my_ip_cidr, 0)) && var.my_ip_cidr != "0.0.0.0/0"
+    error_message = "Never expose SSH to the whole internet."
+  }
+}
+```
 
 ---
 
-## Part 3 — VPC + EC2 Deployment ⬜
+## Part 3 — VPC + EC2 Deployment ✅
 
-Coming soon — VPC, public subnet, Internet Gateway, Security Group, and EC2 instance deployed via Terraform.
+**Goal:** A reachable web tier, built entirely from code.
+
+| Resource | Detail |
+|---|---|
+| VPC | `10.0.0.0/16`, DNS support + hostnames enabled |
+| Internet Gateway | attached to the VPC |
+| Public subnet | `10.0.1.0/24`, AZ chosen from a `data` lookup, auto-assign public IP |
+| Route table | `0.0.0.0/0` → IGW, associated to the subnet |
+| Security group | HTTP `80` from anywhere; SSH `22` **from `my_ip_cidr` only** |
+| EC2 | Amazon Linux 2023, `t3.micro`, gp3 root volume **encrypted** |
+
+Hardening applied at the instance:
+
+- **IMDSv2 required** (`http_tokens = "required"`). IMDSv1 is the path SSRF attacks use to steal instance credentials; disabling it costs nothing.
+- **Encrypted root volume.**
+- `user_data_replace_on_change = true`, so editing the bootstrap script replaces the instance instead of leaving it silently drifted from the code.
+
+nginx is installed and configured by `user_data.sh.tftpl`, rendered through `templatefile()` so the bucket name is injected at apply time rather than hardcoded.
 
 ---
 
-## Part 4 — S3 + IAM Role ⬜
+## Part 4 — S3 + IAM Role ✅
 
-Coming soon — S3 bucket provisioning and IAM role attached to EC2 instance.
+**Goal:** Let the instance reach S3 with **no credentials stored on the box**.
+
+The bucket is private by default and stays that way:
+
+- `aws_s3_bucket_public_access_block` — all four blocks enabled
+- `aws_s3_bucket_versioning` — enabled
+- `aws_s3_bucket_server_side_encryption_configuration` — AES256
+- A `random_id` suffix, because S3 bucket names are globally unique and a fixed name breaks for anyone else who clones this repo
+
+Access is granted by an **IAM instance profile**, not access keys. The inline policy is scoped to this single bucket:
+
+```hcl
+statement {
+  actions   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+  resources = ["${aws_s3_bucket.lab.arn}/*"]   # this bucket only
+}
+```
+
+The managed `AmazonS3FullAccess` policy would have granted every bucket in the account — the classic over-permission mistake. On first boot the instance writes a marker object to S3 to prove the role works, using no stored credentials.
+
+---
+
+## Run it yourself
+
+```bash
+cd terraform
+cp terraform.tfvars.example terraform.tfvars
+
+# Set my_ip_cidr to your own address:
+curl -s https://checkip.amazonaws.com
+
+terraform init
+terraform plan
+terraform apply
+
+# Verify
+curl "$(terraform output -raw web_url)"
+terraform destroy          # tear the lab down so it costs nothing
+```
+
+CI runs `terraform fmt -check`, `terraform init -backend=false`, `terraform validate` and a **tfsec** security scan on every push. No AWS credentials are used in CI and nothing is deployed there.
 
 ---
 

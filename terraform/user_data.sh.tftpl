@@ -1,0 +1,44 @@
+#!/bin/bash
+# Bootstraps the web server on first boot.
+#
+# Rendered by Terraform via templatefile(), so bucket_name and project are
+# injected at apply time rather than hardcoded.
+set -euo pipefail
+
+dnf update -y
+dnf install -y nginx
+
+cat > /usr/share/nginx/html/index.html <<'HTML'
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>${project} — provisioned by Terraform</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #0d1117; color: #e6edf3;
+           display: grid; place-items: center; min-height: 100vh; margin: 0; }
+    .card { border: 1px solid #30363d; border-radius: 8px; padding: 2rem 2.5rem; background: #161b22; }
+    h1 { margin: 0 0 .5rem; font-size: 1.4rem; }
+    code { background: #0d1117; padding: .15rem .4rem; border-radius: 4px; }
+    .muted { color: #8b949e; font-size: .9rem; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>${project}</h1>
+    <p>This EC2 instance was provisioned with Terraform — no console clicking.</p>
+    <p class="muted">S3 bucket: <code>${bucket_name}</code></p>
+    <p class="muted">Reached via an IAM instance profile; no credentials stored on this host.</p>
+  </div>
+</body>
+</html>
+HTML
+
+systemctl enable --now nginx
+
+# Prove the IAM role works: write a boot marker to S3 using the instance
+# profile. No access keys exist on this machine.
+echo "booted $(date --iso-8601=seconds) from $(hostname)" > /tmp/boot-marker.txt
+aws s3 cp /tmp/boot-marker.txt "s3://${bucket_name}/boot-markers/$(hostname).txt" \
+  --region "$(curl -s -H "X-aws-ec2-metadata-token: $(curl -s -X PUT 'http://169.254.169.254/latest/api/token' -H 'X-aws-ec2-metadata-token-ttl-seconds: 60')" http://169.254.169.254/latest/meta-data/placement/region)" \
+  || echo "S3 write failed — check the instance profile" >&2

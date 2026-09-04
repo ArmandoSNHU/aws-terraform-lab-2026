@@ -1,0 +1,19 @@
+# Terraform state holds resource ids and can contain secrets in plain text.
+# It must never reach a public repo.
+*.tfstate
+*.tfstate.*
+*.tfstate.backup
+.terraform/
+.terraform.lock.hcl
+crash.log
+crash.*.log
+
+# Real variable values — contains the operator's public IP.
+terraform.tfvars
+*.auto.tfvars
+
+# Never commit credentials or key material.
+.env
+*.pem
+*.key
+credentials

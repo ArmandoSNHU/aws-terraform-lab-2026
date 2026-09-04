@@ -1,0 +1,18 @@
+# Copy to terraform.tfvars and edit. terraform.tfvars is gitignored — it holds
+# your real IP and must never be committed.
+#
+#   cp terraform.tfvars.example terraform.tfvars
+
+aws_region   = "us-east-1"
+project_name = "aws-lab"
+environment  = "dev"
+owner        = "Armando Gomez"
+
+vpc_cidr           = "10.0.0.0/16"
+public_subnet_cidr = "10.0.1.0/24"
+instance_type      = "t3.micro"
+
+# REQUIRED — no default. Your public IP, /32.
+# Find it with:  curl -s https://checkip.amazonaws.com
+# Never set this to 0.0.0.0/0.
+my_ip_cidr = "203.0.113.4/32"

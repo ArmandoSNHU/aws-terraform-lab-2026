@@ -1,0 +1,56 @@
+name: Terraform
+
+# Validates the lab on every push and pull request.
+#
+# No AWS credentials are used and nothing is deployed: `init -backend=false`
+# and `validate` check syntax, provider schemas and references without ever
+# touching an account. tfsec catches insecure patterns (open security groups,
+# unencrypted storage) before they reach a README as a claim.
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: fmt / validate / security scan
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: terraform
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+
+      # Formatting is checked first: a failure here is a one-command fix
+      # (`terraform fmt -recursive`) and keeps diffs readable.
+      - name: Check formatting
+        run: terraform fmt -check -recursive -diff
+
+      - name: Initialize (no backend, no credentials)
+        run: terraform init -backend=false
+
+      - name: Validate configuration
+        run: terraform validate -no-color
+
+  security:
+    name: tfsec
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Static security scan
+        uses: aquasecurity/tfsec-action@v1.0.3
+        with:
+          working_directory: terraform
+          soft_fail: true
