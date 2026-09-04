@@ -9,7 +9,7 @@ output "web_url" {
 
 output "ssh_command" {
   description = "SSH command, or a note explaining why SSH is unavailable."
-  value = var.key_name == null ? "SSH unavailable: no key pair. Set key_name in terraform.tfvars to enable it." : "ssh -i ~/.ssh/${var.key_name}.pem ec2-user@${aws_instance.web.public_ip}"
+  value       = var.key_name == null ? "SSH unavailable: no key pair. Set key_name in terraform.tfvars to enable it." : "ssh -i ~/.ssh/${var.key_name}.pem ec2-user@${aws_instance.web.public_ip}"
 }
 
 output "instance_id" {
